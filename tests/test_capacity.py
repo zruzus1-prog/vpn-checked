@@ -1,4 +1,4 @@
-"""4096-count boundaries, atomic completeness, archive compatibility, safe budgets."""
+"""5120-count boundaries, atomic completeness, archive compatibility, safe budgets."""
 import copy
 import json
 import shutil
@@ -24,33 +24,33 @@ class CapacityTests(unittest.TestCase):
         self.assertEqual({c.node_id(call.args[0]) for call in probes.call_args_list},
                          {row['id'] for row in manifest['candidates']})
 
-    def test_exact_4096_full_merge_and_missing_duplicate_last_shard(self):
-        manifest = self.prepare(4096)
-        self.assertEqual(len(manifest['shards']), 64)
+    def test_exact_5120_full_merge_and_missing_duplicate_last_shard(self):
+        manifest = self.prepare(5120)
+        self.assertEqual(len(manifest['shards']), 80)
         self.assertEqual(p.MAX_PARALLEL, 8)
         self.run_shards(manifest)
-        last = self.shards/'shard-063.json'
+        last = self.shards/'shard-079.json'
         data = last.read_bytes()
         last.unlink()
         with self.assertRaisesRegex(ValueError, 'missing or unexpected'):
             p.merge(self.manifest_path, self.shards, self.output)
         self.assertFalse((self.output/'report.json').exists())
-        last.write_bytes((self.shards/'shard-062.json').read_bytes())
+        last.write_bytes((self.shards/'shard-078.json').read_bytes())
         with self.assertRaises(ValueError):
             p.merge(self.manifest_path, self.shards, self.output)
         last.write_bytes(data)
         p.merge(self.manifest_path, self.shards, self.output)
         report=p.verify_public(self.manifest_path, self.output)
-        self.assertEqual(report['sampled'],4096)
-        self.assertEqual(report['production']['shard_count'],64)
+        self.assertEqual(report['sampled'],5120)
+        self.assertEqual(report['production']['shard_count'],80)
         self.assertTrue(report['coverage']['complete_supported'])
-        self.assertEqual(len(json.loads((self.output/'history.json').read_bytes())['entries']),4096)
+        self.assertEqual(len(json.loads((self.output/'history.json').read_bytes())['entries']),5120)
 
-    def test_current_4097_reports_count_only_without_manifest(self):
-        with self.assertRaisesRegex(p.PipelineError,'current=4097, cap=4096'):
-            self.prepare(4097)
+    def test_current_5121_reports_count_only_without_manifest(self):
+        with self.assertRaisesRegex(p.PipelineError,'current=5121, cap=5120'):
+            self.prepare(5121)
         summary=json.loads((self.manifest_path.parent/'prepare-summary.json').read_bytes())
-        self.assertEqual(summary['capacity'],{'limit':4096,'current':4097,'retained':None,'total':None,'status':'current-overflow'})
+        self.assertEqual(summary['capacity'],{'limit':5120,'current':5121,'retained':None,'total':None,'status':'current-overflow'})
         self.assertNotIn('vless://',json.dumps(summary))
         self.assertFalse(self.manifest_path.exists())
 
@@ -79,6 +79,25 @@ class ArchiveCapacityTests(unittest.TestCase):
         bad=copy.deepcopy(report);bad['production']['shard_count']=65
         with self.assertRaises(ValueError):h.authenticate_publication('owner/repo',commit,bad,None,now=hf.NOW)
 
+    def test_new_and_previous_implementations_keep_separate_receipt_bounds(self):
+        for implementation, accepted in [('e'*40, 80),
+                                        ('f743ae3afe742c8346c501fa58d713fcbc34f734', 64)]:
+            for n in (accepted, accepted+1):
+                report,commit,run,jobs=hf.AuthenticationTests().fixtures()
+                meta=report['production']
+                receipt=meta['shards'][0]
+                meta.update(implementation_sha=implementation,shard_count=n,
+                            shards=[{**receipt,'id':f'{i:03d}'} for i in range(n)])
+                run['head_sha']=implementation
+                with self.subTest(implementation=implementation,n=n), \
+                     patch.dict('os.environ',{'GITHUB_SHA':'e'*40}), \
+                     patch('history.remote_read',side_effect=[h.encoded(run),h.encoded(jobs)]):
+                    if n == accepted:
+                        self.assertEqual(h.authenticate_publication('owner/repo',commit,report,None,now=hf.NOW),'schedule')
+                    else:
+                        with self.assertRaises(ValueError):
+                            h.authenticate_publication('owner/repo',commit,report,None,now=hf.NOW)
+
     def test_archived_40_policy_is_exact_scoped_and_restored_on_failure(self):
         state,rows,exports=hf.history_for()
         original=copy.deepcopy(h.POLICY)
@@ -105,3 +124,4 @@ class ArchiveCapacityTests(unittest.TestCase):
         self.assertEqual((p.MAX_REPORT_BYTES,p.MAX_MANIFEST_BYTES,p.MAX_SHARD_BYTES,h.MAX_BYTES),
                          (64_000_000,64*1024*1024,4*1024*1024,48*1024*1024))
         self.assertEqual((h.MAX_RUNS,h.MAX_AGE_SECONDS,h.MAX_ENTRIES),(64,48*3600,8192))
+

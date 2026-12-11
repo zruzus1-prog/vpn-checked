@@ -32,7 +32,7 @@ SOURCES = [
  'https://raw.githubusercontent.com/peasoft/NoMoreWalls/master/list_raw.txt',
  'https://raw.githubusercontent.com/flaafix/AetrisVPN-black-list/main/configs.txt',
 ]
-MAX_CANDIDATES = 4096
+MAX_CANDIDATES = 5120
 WORKERS = 4
 BUDGET = 90 * 60
 MAX_DEEP = MAX_CANDIDATES
@@ -703,3 +703,4 @@ def main():
                       'coverage':report['coverage'],'feed_counts':report['feed_counts']}))
 
 if __name__ == '__main__': main()
+

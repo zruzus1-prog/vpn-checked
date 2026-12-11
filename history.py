@@ -38,7 +38,8 @@ BOOTSTRAP_IMPLEMENTATIONS = {'8601c067ce2f7dde936b17808b7bf58906131d19',
                              '86c5a9b889a43c7d17a7939611fa9e1da2b6e822',
                              'efbc10a5eb4b7f0d3b67934b4c971f7bbe6beb6e',
                              '0df1fc752a9640937af4b04f490fdddce7d86420',
-                             'b4d1581f5b035acac4d5dc08aca373d4d0aecf09'}
+                             'b4d1581f5b035acac4d5dc08aca373d4d0aecf09',
+                             'f743ae3afe742c8346c501fa58d713fcbc34f734'}
 TWELVE_WAY_IMPLEMENTATIONS = {'b6ad19206976ccdc66069f929b0bb29e9cc8d82b'}
 LEGACY_SPLIT_IMPLEMENTATIONS = {'976c84b3a09bb8a7decc1c623726f28749720986'}
 # Fixed historical provenance, never a URL supplied by a report or fetched again.
@@ -70,7 +71,7 @@ MAX_AGE_SECONDS = 48 * 3600
 MAX_BYTES = 48 * 1024 * 1024
 MAX_RUNS = 64
 MAX_ANCHOR_RUNS = 64  # Separate proof-only budget; never extends scored history.
-MAX_ENTRIES = 8192  # Metadata churn budget, separate from live 4096-node probe cap
+MAX_ENTRIES = 8192  # Metadata churn budget, separate from the live probe cap
 MAX_URI_BYTES = 16384
 REMOTE_MAX_ATTEMPTS = 3
 REMOTE_DEADLINE_SECONDS = 90
@@ -529,7 +530,9 @@ def authenticate_publication(repo, commit, report, token, *, now):
     expected_keys = {'manifest_sha256','implementation_sha','run_id','run_attempt','source_snapshot_at','core_lock_sha256','shard_size','max_parallel_shards','shard_count','shards'}
     need(isinstance(meta, dict) and set(meta) == expected_keys)
     need(meta['source_snapshot_at'] == report['started_at'] and meta['core_lock_sha256'] == local_lock()[1])
-    need(type(meta['shard_count']) is int and 0 < meta['shard_count'] <= (c.MAX_CANDIDATES + 63) // 64 and len(meta['shards']) == meta['shard_count'])
+    # Authenticate archived receipts against their original policy, not the live cap.
+    max_shards = 64 if meta['implementation_sha'] in BOOTSTRAP_IMPLEMENTATIONS else (c.MAX_CANDIDATES + 63) // 64
+    need(type(meta['shard_count']) is int and 0 < meta['shard_count'] <= max_shards and len(meta['shards']) == meta['shard_count'])
     expected_parallel = 12 if meta['implementation_sha'] in TWELVE_WAY_IMPLEMENTATIONS else 8
     need(meta['shard_size'] == 64 and meta['max_parallel_shards'] == expected_parallel)
     for key in ('manifest_sha256','core_lock_sha256'):
@@ -802,4 +805,5 @@ def load_remote(repo, token, *, now=None):
                 actual['uri'] = claim['uri']
     return state, {'checked_commit': newest, 'authenticated_snapshots': len(runs),
                    'mode': 'retained-state' if latest_claim is not None else 'verified-bootstrap' if runs else 'expired-history'}
+
 
